@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wildfire Spread Simulator</title>
+  <style>
+    :root {
+      --bg: #111827;
+      --panel: rgba(18, 52, 95, 0.92);
+      --text: #f8fafc;
+      --muted: #a1a5b0;
+      font-family: Inter, system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #1f2937 0%, #0f172a 65%);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .app-shell {
+      width: min(1200px, 100%);
+      display: grid;
+      gap: 24px;
+      grid-template-columns: 1fr 320px;
+      align-items: start;
+    }
+
+    .hero, .panel, .canvas-shell {
+      padding: 24px;
+      border-radius: 30px;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+
+    .hero h1 { margin: 0 0 12px; font-size: clamp(2rem, 3.3vw, 3.2rem); }
+    .hero p, .hint { color: var(--muted); line-height: 1.6; }
+
+    .panel { background: var(--panel); }
+
+    .controls {
+      display: grid;
+      gap: 16px;
+      margin-top: 20px;
+    }
+
+    .buttons {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .button {
+      flex: 1;
+      min-width: 136px;
+      border: none;
+      border-radius: 18px;
+      padding: 14px 20px;
+      cursor: pointer;
+      font-weight: 600;
+      color: white;
+    }
+
+    .start { background: linear-gradient(135deg, #38bdf8, #2563eb); }
+    .reset { background: linear-gradient(135deg, #6b7280, #374151); }
+    .rainfall { background: linear-gradient(135deg, #38bdf8, #0ea5e9); }
+    .rainfall.active { background: linear-gradient(135deg, #0f172a, #2563eb); }
+
+    label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.95rem;
+    }
+
+    input[type=range] {
+      width: 100%;
+      accent-color: #60a5fa;
+    }
+
+    .legend {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 20px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.95rem;
+      color: var(--muted);
+    }
+
+    .swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: 6px;
+    }
+
+    .status {
+      margin-top: 22px;
+      display: grid;
+      gap: 10px;
+      padding: 18px 20px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .status-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.95rem;
+    }
+
+    .canvas-shell {
+      display: grid;
+      gap: 18px;
+    }
+
+    #gridCanvas {
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 24px;
+      background: #0f172a;
+      display: block;
+    }
+
+    .chart-shell {
+      padding: 18px;
+      border-radius: 24px;
+      background: rgba(15, 23, 42, 0.85);
+    }
+
+    #metricsChart {
+      width: 100%;
+      min-height: 160px;
+      border-radius: 18px;
+      background: rgba(15, 23, 42, 0.95);
+    }
+
+    @media (max-width: 950px) {
+      .app-shell { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="app-shell">
+    <section class="hero">
+      <h1>Wildfire Spread Simulator</h1>
+      <p>Adjust wind speed, toggle rainfall, and observe how terrain affects wildfire spread.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Simulation Controls</h2>
+
+      <div class="controls">
+        <div class="buttons">
+          <button id="startPauseBtn" class="button start">Start</button>
+          <button id="resetBtn" class="button reset">Reset</button>
+          <button id="rainfallBtn" class="button rainfall">Rainfall Off</button>
+        </div>
+
+        <div>
+          <label for="windSpeed">Wind Speed <span id="windValue">3</span></label>
+          <input id="windSpeed" type="range" min="0" max="7" value="3" />
+        </div>
+
+        <div class="legend">
+          <div class="legend-item"><span class="swatch" style="background:#7c3aed"></span> Empty / Dirt</div>
+          <div class="legend-item"><span class="swatch" style="background:#16a34a"></span> Tree</div>
+          <div class="legend-item"><span class="swatch" style="background:#2563eb"></span> Water / River</div>
+          <div class="legend-item"><span class="swatch" style="background:#ef4444"></span> Burning</div>
+          <div class="legend-item"><span class="swatch" style="background:#374151"></span> Burnt</div>
+        </div>
+
+        <div class="status">
+          <div class="status-row"><span>Step</span><strong id="stepCount">0</strong></div>
+          <div class="status-row"><span>Healthy</span><strong id="healthyPct">0%</strong></div>
+          <div class="status-row"><span>Burning</span><strong id="burningPct">0%</strong></div>
+          <div class="status-row"><span>Burnt</span><strong id="burntPct">0%</strong></div>
+          <div class="status-row"><span>Water</span><strong id="waterCount">0</strong></div>
+          <div class="status-row"><span>Remaining Trees</span><strong id="treeCount">0</strong></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="canvas-shell">
+      <h2>Forest Grid</h2>
+      <canvas id="gridCanvas"></canvas>
+
+      <div class="chart-shell">
+        <h3>Fire Progression</h3>
+        <canvas id="metricsChart"></canvas>
+      </div>
+
+      <p class="hint">Click the canvas to plant a new tree cluster.</p>
+    </section>
+  </main>
+
+  <script>
+    const canvas = document.getElementById('gridCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const startPauseBtn = document.getElementById('startPauseBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const rainfallBtn = document.getElementById('rainfallBtn');
+
+    const windSpeedInput = document.getElementById('windSpeed');
+    const windValueLabel = document.getElementById('windValue');
+
+    const stepCountEl = document.getElementById('stepCount');
+    const healthyPctEl = document.getElementById('healthyPct');
+    const burningPctEl = document.getElementById('burningPct');
+    const burntPctEl = document.getElementById('burntPct');
+    const waterCountEl = document.getElementById('waterCount');
+    const treeCountEl = document.getElementById('treeCount');
+
+    const metricsChart = document.getElementById('metricsChart');
+    const metricsCtx = metricsChart.getContext('2d');
+
+    const CELL_EMPTY = 0;
+    const CELL_TREE = 1;
+    const CELL_BURNING = 2;
+    const CELL_BURNT = 3;
+    const CELL_WATER = 4;
+
+    const palette = {
+      [CELL_EMPTY]: '#7c3aed',
+      [CELL_TREE]: '#16a34a',
+      [CELL_BURNING]: '#ef4444',
+      [CELL_BURNT]: '#374151',
+      [CELL_WATER]: '#2563eb'
+    };
+
+    const rows = 60;
+    const cols = 60;
+    const totalCells = rows * cols;
+    const baseSpreadProbability = 0.45;
+    const windDirection = { x: 1, y: 0 };
+
+    const grid = createEmptyGrid(rows, cols);
+    const chartHistory = [];
+    const maxHistoryPoints = 180;
+
+    let running = false;
+    let step = 0;
+    let animationId = null;
+    let rainfallActive = false;
+
+    function createEmptyGrid(rows, cols) {
+      return Array.from({ length: rows }, () => Array(cols).fill(CELL_EMPTY));
+    }
+
+    function resizeCanvas() {
+      const size = Math.min(700, window.innerWidth * 0.8);
+      canvas.style.width = `${size}px`;
+      canvas.style.height = `${size}px`;
+      resizeMetricsChart();
+    }
+
+    function resizeMetricsChart() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = metricsChart.getBoundingClientRect();
+      metricsChart.width = Math.floor(rect.width * dpr);
+      metricsChart.height = Math.floor(160 * dpr);
+      metricsChart.style.height = '160px';
+      metricsCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function resetGrid() {
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          grid[r][c] = Math.random() < 0.72 ? CELL_TREE : CELL_EMPTY;
+        }
+      }
+
+      addRiver();
+
+      const centerRow = Math.floor(rows / 2);
+      const centerCol = Math.floor(cols * 0.25);
+
+      for (let r = centerRow - 1; r <= centerRow + 1; r++) {
+        for (let c = centerCol - 1; c <= centerCol + 1; c++) {
+          if (inBounds(r, c) && grid[r][c] !== CELL_WATER) {
+            grid[r][c] = CELL_BURNING;
+          }
+        }
+      }
+
+      step = 0;
+    }
+
+    function addRiver() {
+      for (let r = 0; r < rows; r++) {
+        const riverCenter = Math.floor(cols * 0.58 + Math.sin(r * 0.22) * 5);
+
+        for (let offset = -1; offset <= 1; offset++) {
+          const c = riverCenter + offset;
+          if (inBounds(r, c)) {
+            grid[r][c] = CELL_WATER;
+          }
+        }
+      }
+    }
+
+    function inBounds(r, c) {
+      return r >= 0 && r < rows && c >= 0 && c < cols;
+    }
+
+    function paintCluster(r, c) {
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const ny = r + dy;
+          const nx = c + dx;
+
+          if (inBounds(ny, nx) && grid[ny][nx] !== CELL_WATER) {
+            grid[ny][nx] = CELL_TREE;
+          }
+        }
+      }
+    }
+
+    function animate() {
+      step += 1;
+      stepSimulation();
+      drawGrid();
+      updateStatus();
+
+      if (hasActiveFire()) {
+        animationId = setTimeout(animate, 120);
+      } else {
+        running = false;
+        startPauseBtn.textContent = 'Start';
+      }
+    }
+
+    function stepSimulation() {
+      const next = createEmptyGrid(rows, cols);
+      const windStrength = Number(windSpeedInput.value);
+      const rainFactor = rainfallActive ? 0.6 : 1;
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const current = grid[r][c];
+
+          if (current === CELL_EMPTY || current === CELL_BURNT || current === CELL_WATER) {
+            next[r][c] = current;
+            continue;
+          }
+
+          if (current === CELL_BURNING) {
+            next[r][c] = CELL_BURNT;
+            continue;
+          }
+
+          if (current === CELL_TREE) {
+            let fireChance = 0;
+
+            for (let dy = -1; dy <= 1; dy++) {
+              for (let dx = -1; dx <= 1; dx++) {
+                if (dx === 0 && dy === 0) continue;
+
+                const ny = r + dy;
+                const nx = c + dx;
+
+                if (!inBounds(ny, nx)) continue;
+
+                if (grid[ny][nx] === CELL_BURNING) {
+                  const directionAlignment = dx * windDirection.x + dy * windDirection.y;
+                  const windBonus = Math.max(0, directionAlignment) * windStrength * 0.04;
+                  fireChance += (baseSpreadProbability + windBonus) * rainFactor;
+                }
+              }
+            }
+
+            next[r][c] = Math.random() < Math.min(1, fireChance)
+              ? CELL_BURNING
+              : CELL_TREE;
+          }
+        }
+      }
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          grid[r][c] = next[r][c];
+        }
+      }
+    }
+
+    function hasActiveFire() {
+      return grid.some(row => row.some(cell => cell === CELL_BURNING));
+    }
+
+    function drawGrid() {
+      const pixelSize = Math.floor(window.devicePixelRatio) || 1;
+      canvas.width = cols * pixelSize;
+      canvas.height = rows * pixelSize;
+
+      const displaySize = canvas.getBoundingClientRect().width;
+      canvas.style.height = `${displaySize}px`;
+      canvas.style.width = `${displaySize}px`;
+
+      ctx.setTransform(pixelSize, 0, 0, pixelSize, 0, 0);
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          ctx.fillStyle = palette[grid[r][c]];
+          ctx.fillRect(c, r, 1, 1);
+        }
+      }
+    }
+
+    function updateStatus() {
+      const burning = countCellType(CELL_BURNING);
+      const healthy = countCellType(CELL_TREE);
+      const burnt = countCellType(CELL_BURNT);
+      const water = countCellType(CELL_WATER);
+
+      const forestTotal = totalCells - water;
+      const healthyPct = Math.round((healthy / forestTotal) * 100);
+      const burningPct = Math.round((burning / forestTotal) * 100);
+      const burntPct = Math.round((burnt / forestTotal) * 100);
+
+      healthyPctEl.textContent = `${healthyPct}%`;
+      burningPctEl.textContent = `${burningPct}%`;
+      burntPctEl.textContent = `${burntPct}%`;
+      waterCountEl.textContent = water;
+      treeCountEl.textContent = healthy;
+      stepCountEl.textContent = step;
+
+      updateChartHistory(healthyPct, burningPct, burntPct);
+    }
+
+    function countCellType(type) {
+      let count = 0;
+
+      for (const row of grid) {
+        for (const cell of row) {
+          if (cell === type) count += 1;
+        }
+      }
+
+      return count;
+    }
+
+    function updateChartHistory(healthy, burning, burnt) {
+      chartHistory.push({ healthy, burning, burnt });
+
+      if (chartHistory.length > maxHistoryPoints) {
+        chartHistory.shift();
+      }
+
+      drawMetricsChart();
+    }
+
+    function drawMetricsChart() {
+      const rect = metricsChart.getBoundingClientRect();
+      const width = rect.width;
+      const height = 160;
+
+      metricsCtx.clearRect(0, 0, width, height);
+      metricsCtx.fillStyle = 'rgba(15, 23, 42, 0.95)';
+      metricsCtx.fillRect(0, 0, width, height);
+
+      if (!chartHistory.length) return;
+
+      const barWidth = Math.max(1, width / chartHistory.length);
+
+      chartHistory.forEach((entry, index) => {
+        const x = index * barWidth;
+        let y = height;
+
+        const burntHeight = height * (entry.burnt / 100);
+        const burningHeight = height * (entry.burning / 100);
+        const healthyHeight = height * (entry.healthy / 100);
+
+        metricsCtx.fillStyle = '#374151';
+        metricsCtx.fillRect(x, y - burntHeight, barWidth, burntHeight);
+        y -= burntHeight;
+
+        metricsCtx.fillStyle = '#ef4444';
+        metricsCtx.fillRect(x, y - burningHeight, barWidth, burningHeight);
+        y -= burningHeight;
+
+        metricsCtx.fillStyle = '#16a34a';
+        metricsCtx.fillRect(x, y - healthyHeight, barWidth, healthyHeight);
+      });
+    }
+
+    startPauseBtn.addEventListener('click', () => {
+      running = !running;
+      startPauseBtn.textContent = running ? 'Pause' : 'Start';
+
+      if (running) {
+        animate();
+      } else {
+        clearTimeout(animationId);
+      }
+    });
+
+    resetBtn.addEventListener('click', () => {
+      running = false;
+      startPauseBtn.textContent = 'Start';
+      rainfallActive = false;
+      rainfallBtn.textContent = 'Rainfall Off';
+      rainfallBtn.classList.remove('active');
+
+      clearTimeout(animationId);
+      chartHistory.length = 0;
+
+      resetGrid();
+      drawGrid();
+      updateStatus();
+    });
+
+    rainfallBtn.addEventListener('click', () => {
+      rainfallActive = !rainfallActive;
+      rainfallBtn.textContent = rainfallActive ? 'Rainfall On' : 'Rainfall Off';
+      rainfallBtn.classList.toggle('active', rainfallActive);
+    });
+
+    windSpeedInput.addEventListener('input', () => {
+      windValueLabel.textContent = windSpeedInput.value;
+    });
+
+    canvas.addEventListener('click', event => {
+      const rect = canvas.getBoundingClientRect();
+      const cellSize = rect.width / cols;
+
+      const x = Math.floor((event.clientX - rect.left) / cellSize);
+      const y = Math.floor((event.clientY - rect.top) / cellSize);
+
+      paintCluster(y, x);
+      drawGrid();
+      updateStatus();
+    });
+
+    window.addEventListener('resize', () => {
+      resizeCanvas();
+      drawGrid();
+      drawMetricsChart();
+    });
+
+    resizeCanvas();
+    resetGrid();
+    drawGrid();
+    updateStatus();
+  </script>
+</body>
+</html>

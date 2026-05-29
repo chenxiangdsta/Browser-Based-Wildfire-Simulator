@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scenario Creation and Execution Tool</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: rgba(15, 23, 42, 0.94);
+      --panel-2: rgba(30, 41, 59, 0.92);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: rgba(148, 163, 184, 0.18);
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --yellow: #f59e0b;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #1e293b 0%, #020617 70%);
+      color: var(--text);
+      padding: 20px;
+    }
+
+    .app {
+      width: min(1500px, 100%);
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 280px 1fr 340px;
+      gap: 18px;
+      align-items: start;
+    }
+
+    .panel, .map-panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 18px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+    }
+
+    h1, h2, h3 { margin: 0; }
+    h1 { font-size: 1.45rem; margin-bottom: 8px; }
+    h2 { font-size: 1.1rem; margin-bottom: 14px; }
+    h3 { font-size: 0.95rem; margin: 18px 0 10px; color: #cbd5e1; }
+    p { margin: 0; color: var(--muted); line-height: 1.5; }
+
+    .entity-palette {
+      display: grid;
+      gap: 10px;
+    }
+
+    .entity-card {
+      padding: 12px;
+      border-radius: 16px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      cursor: grab;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      user-select: none;
+    }
+
+    .entity-card:active { cursor: grabbing; }
+
+    .entity-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      color: white;
+    }
+
+    .entity-name { font-weight: 700; }
+    .entity-sub { font-size: 0.8rem; color: var(--muted); }
+
+    .field {
+      display: grid;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    label {
+      color: #dbeafe;
+      font-size: 0.85rem;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    input, select {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.9);
+      color: var(--text);
+      padding: 10px 12px;
+      outline: none;
+    }
+
+    input:focus, select:focus { border-color: var(--accent); }
+
+    .button-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+
+    button {
+      border: none;
+      border-radius: 14px;
+      padding: 10px 14px;
+      color: white;
+      font-weight: 700;
+      cursor: pointer;
+      background: #334155;
+    }
+
+    button.primary { background: linear-gradient(135deg, #38bdf8, #2563eb); }
+    button.green { background: linear-gradient(135deg, #22c55e, #15803d); }
+    button.yellow { background: linear-gradient(135deg, #f59e0b, #b45309); }
+    button.red { background: linear-gradient(135deg, #ef4444, #991b1b); }
+    button.gray { background: linear-gradient(135deg, #64748b, #334155); }
+
+    .map-panel {
+      min-width: 0;
+      display: grid;
+      gap: 14px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .sim-controls {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    #mapCanvas {
+      width: 100%;
+      height: 680px;
+      border-radius: 22px;
+      background: linear-gradient(180deg, #0f766e 0%, #164e63 48%, #1e293b 100%);
+      border: 1px solid var(--border);
+      display: block;
+      cursor: crosshair;
+    }
+
+    .status-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .stat {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px;
+    }
+
+    .stat span { color: var(--muted); font-size: 0.8rem; }
+    .stat strong { display: block; margin-top: 4px; }
+
+    .hint {
+      font-size: 0.9rem;
+    }
+
+    .empty-state {
+      color: var(--muted);
+      padding: 12px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px dashed var(--border);
+    }
+
+    .selected-title {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .pill {
+      padding: 5px 9px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      color: #bae6fd;
+      font-size: 0.75rem;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+
+    @media (max-width: 1150px) {
+      .app { grid-template-columns: 1fr; }
+      #mapCanvas { height: 560px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="panel">
+      <h1>Scenario Tool</h1>
+      <p>Drag an entity onto the map, edit its values, or generate many entities randomly.</p>
+
+      <h3>Entity Palette</h3>
+      <div class="entity-palette" id="entityPalette"></div>
+
+      <h3>Random Generation</h3>
+      <div class="field">
+        <label for="randomCount">Number of Entities</label>
+        <input id="randomCount" type="number" min="1" max="100000" value="1000" />
+      </div>
+      <button id="generateRandomBtn" class="primary">Generate Random Entities</button>
+      <button id="clearBtn" class="red" style="margin-top:10px;width:100%;">Clear Scenario</button>
+    </section>
+
+    <section class="map-panel">
+      <div class="topbar">
+        <div>
+          <h2>Map / Scenario Execution</h2>
+          <p class="hint">Drag from the left panel and drop onto the map. Click an entity to select and modify it.</p>
+        </div>
+        <div class="sim-controls">
+          <button id="playBtn" class="green">Play</button>
+          <button id="pauseBtn" class="yellow">Pause</button>
+          <button id="stopBtn" class="red">Stop</button>
+          <button id="resetBtn" class="gray">Reset</button>
+        </div>
+      </div>
+
+      <canvas id="mapCanvas"></canvas>
+
+      <div class="status-grid">
+        <div class="stat"><span>Status</span><strong id="statusText">Stopped</strong></div>
+        <div class="stat"><span>Total Entities</span><strong id="totalCount">0</strong></div>
+        <div class="stat"><span>Selected</span><strong id="selectedText">None</strong></div>
+        <div class="stat"><span>Sim Time</span><strong id="simTimeText">0.0s</strong></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="selected-title">
+        <h2>Entity Configuration</h2>
+        <span class="pill" id="selectedTypePill">None</span>
+      </div>
+
+      <div id="emptySelection" class="empty-state">Select an entity on the map to edit its default values.</div>
+
+      <div id="editor" style="display:none;">
+        <div class="field">
+          <label for="entityType">Type</label>
+          <select id="entityType"></select>
+        </div>
+        <div class="field">
+          <label for="entityName">Name</label>
+          <input id="entityName" type="text" />
+        </div>
+        <div class="field">
+          <label for="entityVelocity">Velocity <span>m/s</span></label>
+          <input id="entityVelocity" type="number" step="1" />
+        </div>
+        <div class="field">
+          <label for="entityAcceleration">Acceleration <span>m/s²</span></label>
+          <input id="entityAcceleration" type="number" step="0.1" />
+        </div>
+        <div class="field">
+          <label for="entityTurnRadius">Turn Radius <span>m</span></label>
+          <input id="entityTurnRadius" type="number" step="1" />
+        </div>
+        <div class="field">
+          <label for="entityTurningRate">Turning Rate <span>deg/s</span></label>
+          <input id="entityTurningRate" type="number" step="1" />
+        </div>
+        <div class="field">
+          <label for="entityHeading">Heading <span>deg</span></label>
+          <input id="entityHeading" type="number" step="1" />
+        </div>
+
+        <div class="button-row">
+          <button id="applyBtn" class="primary">Apply</button>
+          <button id="deleteBtn" class="red">Delete</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const canvas = document.getElementById('mapCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const entityPalette = document.getElementById('entityPalette');
+    const randomCountInput = document.getElementById('randomCount');
+    const generateRandomBtn = document.getElementById('generateRandomBtn');
+    const clearBtn = document.getElementById('clearBtn');
+
+    const playBtn = document.getElementById('playBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    const statusText = document.getElementById('statusText');
+    const totalCount = document.getElementById('totalCount');
+    const selectedText = document.getElementById('selectedText');
+    const simTimeText = document.getElementById('simTimeText');
+
+    const emptySelection = document.getElementById('emptySelection');
+    const editor = document.getElementById('editor');
+    const selectedTypePill = document.getElementById('selectedTypePill');
+    const entityType = document.getElementById('entityType');
+    const entityName = document.getElementById('entityName');
+    const entityVelocity = document.getElementById('entityVelocity');
+    const entityAcceleration = document.getElementById('entityAcceleration');
+    const entityTurnRadius = document.getElementById('entityTurnRadius');
+    const entityTurningRate = document.getElementById('entityTurningRate');
+    const entityHeading = document.getElementById('entityHeading');
+    const applyBtn = document.getElementById('applyBtn');
+    const deleteBtn = document.getElementById('deleteBtn');
+
+    const entityDefaults = {
+      fixedWing: {
+        label: 'Fixed Wing',
+        icon: 'FW',
+        color: '#38bdf8',
+        velocity: 180,
+        acceleration: 8,
+        turnRadius: 600,
+        turningRate: 12
+      },
+      rotaryWing: {
+        label: 'Rotary Wing',
+        icon: 'RW',
+        color: '#a855f7',
+        velocity: 70,
+        acceleration: 4,
+        turnRadius: 120,
+        turningRate: 45
+      },
+      landVehicle: {
+        label: 'Land Vehicle',
+        icon: 'LV',
+        color: '#22c55e',
+        velocity: 25,
+        acceleration: 2,
+        turnRadius: 30,
+        turningRate: 60
+      },
+      ship: {
+        label: 'Ship',
+        icon: 'SH',
+        color: '#f97316',
+        velocity: 14,
+        acceleration: 0.5,
+        turnRadius: 450,
+        turningRate: 8
+      }
+    };
+
+    const entities = [];
+    let selectedEntityId = null;
+    let draggedType = null;
+    let nextId = 1;
+    let running = false;
+    let simTime = 0;
+    let lastFrameTime = 0;
+    let animationId = null;
+
+    function init() {
+      setupPalette();
+      setupTypeOptions();
+      resizeCanvas();
+      bindEvents();
+      draw();
+      updateStatus();
+    }
+
+    function setupPalette() {
+      entityPalette.innerHTML = '';
+
+      Object.entries(entityDefaults).forEach(([type, def]) => {
+        const card = document.createElement('div');
+        card.className = 'entity-card';
+        card.draggable = true;
+        card.dataset.type = type;
+        card.innerHTML = `
+          <div class="entity-icon" style="background:${def.color}">${def.icon}</div>
+          <div>
+            <div class="entity-name">${def.label}</div>
+            <div class="entity-sub">Drag onto map</div>
+          </div>
+        `;
+        card.addEventListener('dragstart', event => {
+          draggedType = type;
+          event.dataTransfer.setData('text/plain', type);
+        });
+        entityPalette.appendChild(card);
+      });
+    }
+
+    function setupTypeOptions() {
+      entityType.innerHTML = '';
+      Object.entries(entityDefaults).forEach(([type, def]) => {
+        const option = document.createElement('option');
+        option.value = type;
+        option.textContent = def.label;
+        entityType.appendChild(option);
+      });
+    }
+
+    function bindEvents() {
+      window.addEventListener('resize', () => {
+        resizeCanvas();
+        draw();
+      });
+
+      canvas.addEventListener('dragover', event => event.preventDefault());
+
+      canvas.addEventListener('drop', event => {
+        event.preventDefault();
+        const type = event.dataTransfer.getData('text/plain') || draggedType;
+        if (!entityDefaults[type]) return;
+
+        const point = getCanvasPoint(event);
+        const entity = createEntity(type, point.x, point.y);
+        entities.push(entity);
+        selectEntity(entity.id);
+        draw();
+        updateStatus();
+      });
+
+      canvas.addEventListener('click', event => {
+        const point = getCanvasPoint(event);
+        const hit = findEntityAt(point.x, point.y);
+        selectEntity(hit ? hit.id : null);
+        draw();
+        updateStatus();
+      });
+
+      generateRandomBtn.addEventListener('click', generateRandomEntities);
+      clearBtn.addEventListener('click', clearScenario);
+      playBtn.addEventListener('click', playSimulation);
+      pauseBtn.addEventListener('click', pauseSimulation);
+      stopBtn.addEventListener('click', stopSimulation);
+      resetBtn.addEventListener('click', resetSimulation);
+      applyBtn.addEventListener('click', applyEditorValues);
+      deleteBtn.addEventListener('click', deleteSelectedEntity);
+    }
+
+    function resizeCanvas() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.floor(rect.width * dpr);
+      canvas.height = Math.floor(rect.height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function getCanvasSize() {
+      const rect = canvas.getBoundingClientRect();
+      return { width: rect.width, height: rect.height };
+    }
+
+    function getCanvasPoint(event) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top
+      };
+    }
+
+    function createEntity(type, x, y) {
+      const def = entityDefaults[type];
+      return {
+        id: nextId++,
+        type,
+        name: `${def.label} ${nextId - 1}`,
+        x,
+        y,
+        startX: x,
+        startY: y,
+        velocity: def.velocity,
+        acceleration: def.acceleration,
+        turnRadius: def.turnRadius,
+        turningRate: def.turningRate,
+        heading: Math.random() * 360,
+        targetHeading: Math.random() * 360,
+        currentSpeed: def.velocity
+      };
+    }
+
+    function generateRandomEntities() {
+      const count = Math.max(1, Math.min(100000, Number(randomCountInput.value) || 1));
+      const types = Object.keys(entityDefaults);
+      const { width, height } = getCanvasSize();
+
+      pauseSimulation();
+      selectedEntityId = null;
+
+      for (let i = 0; i < count; i++) {
+        const type = types[Math.floor(Math.random() * types.length)];
+        const x = Math.random() * width;
+        const y = Math.random() * height;
+        entities.push(createEntity(type, x, y));
+      }
+
+      draw();
+      updateStatus();
+      updateEditor();
+    }
+
+    function clearScenario() {
+      pauseSimulation();
+      entities.length = 0;
+      selectedEntityId = null;
+      simTime = 0;
+      draw();
+      updateStatus();
+      updateEditor();
+    }
+
+    function playSimulation() {
+      if (running) return;
+      running = true;
+      lastFrameTime = performance.now();
+      statusText.textContent = 'Playing';
+      animationId = requestAnimationFrame(loop);
+    }
+
+    function pauseSimulation() {
+      running = false;
+      statusText.textContent = 'Paused';
+      if (animationId) cancelAnimationFrame(animationId);
+    }
+
+    function stopSimulation() {
+      running = false;
+      statusText.textContent = 'Stopped';
+      if (animationId) cancelAnimationFrame(animationId);
+    }
+
+    function resetSimulation() {
+      stopSimulation();
+      simTime = 0;
+      entities.forEach(entity => {
+        entity.x = entity.startX;
+        entity.y = entity.startY;
+        entity.currentSpeed = entity.velocity;
+        entity.targetHeading = Math.random() * 360;
+      });
+      draw();
+      updateStatus();
+    }
+
+    function loop(now) {
+      if (!running) return;
+
+      const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+      lastFrameTime = now;
+      simTime += dt;
+
+      updateEntities(dt);
+      draw();
+      updateStatus();
+
+      animationId = requestAnimationFrame(loop);
+    }
+
+    function updateEntities(dt) {
+      const { width, height } = getCanvasSize();
+      const scale = 0.15;
+
+      for (const entity of entities) {
+        if (Math.random() < 0.01) {
+          entity.targetHeading = Math.random() * 360;
+        }
+
+        const diff = shortestAngle(entity.heading, entity.targetHeading);
+        const maxTurn = entity.turningRate * dt;
+        entity.heading += clamp(diff, -maxTurn, maxTurn);
+
+        const speedDiff = entity.velocity - entity.currentSpeed;
+        const maxSpeedChange = entity.acceleration * dt;
+        entity.currentSpeed += clamp(speedDiff, -maxSpeedChange, maxSpeedChange);
+
+        const rad = entity.heading * Math.PI / 180;
+        entity.x += Math.cos(rad) * entity.currentSpeed * scale * dt;
+        entity.y += Math.sin(rad) * entity.currentSpeed * scale * dt;
+
+        if (entity.x < 0) { entity.x = 0; entity.targetHeading = 0; }
+        if (entity.x > width) { entity.x = width; entity.targetHeading = 180; }
+        if (entity.y < 0) { entity.y = 0; entity.targetHeading = 90; }
+        if (entity.y > height) { entity.y = height; entity.targetHeading = 270; }
+      }
+    }
+
+    function shortestAngle(from, to) {
+      return ((to - from + 540) % 360) - 180;
+    }
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    function selectEntity(id) {
+      selectedEntityId = id;
+      updateEditor();
+    }
+
+    function getSelectedEntity() {
+      return entities.find(entity => entity.id === selectedEntityId) || null;
+    }
+
+    function updateEditor() {
+      const entity = getSelectedEntity();
+
+      if (!entity) {
+        editor.style.display = 'none';
+        emptySelection.style.display = 'block';
+        selectedTypePill.textContent = 'None';
+        return;
+      }
+
+      editor.style.display = 'block';
+      emptySelection.style.display = 'none';
+      selectedTypePill.textContent = entityDefaults[entity.type].label;
+
+      entityType.value = entity.type;
+      entityName.value = entity.name;
+      entityVelocity.value = entity.velocity;
+      entityAcceleration.value = entity.acceleration;
+      entityTurnRadius.value = entity.turnRadius;
+      entityTurningRate.value = entity.turningRate;
+      entityHeading.value = Math.round(entity.heading);
+    }
+
+    function applyEditorValues() {
+      const entity = getSelectedEntity();
+      if (!entity) return;
+
+      entity.type = entityType.value;
+      entity.name = entityName.value || `${entityDefaults[entity.type].label} ${entity.id}`;
+      entity.velocity = Number(entityVelocity.value) || 0;
+      entity.acceleration = Number(entityAcceleration.value) || 0;
+      entity.turnRadius = Number(entityTurnRadius.value) || 0;
+      entity.turningRate = Number(entityTurningRate.value) || 0;
+      entity.heading = Number(entityHeading.value) || 0;
+      entity.currentSpeed = entity.velocity;
+
+      draw();
+      updateStatus();
+      updateEditor();
+    }
+
+    function deleteSelectedEntity() {
+      const index = entities.findIndex(entity => entity.id === selectedEntityId);
+      if (index >= 0) entities.splice(index, 1);
+      selectedEntityId = null;
+      draw();
+      updateStatus();
+      updateEditor();
+    }
+
+    function findEntityAt(x, y) {
+      for (let i = entities.length - 1; i >= 0; i--) {
+        const entity = entities[i];
+        const dx = entity.x - x;
+        const dy = entity.y - y;
+        if (Math.sqrt(dx * dx + dy * dy) <= getEntityRadius(entity)) {
+          return entity;
+        }
+      }
+      return null;
+    }
+
+    function getEntityRadius(entity) {
+      if (entities.length > 5000) return 2;
+      if (entity.type === 'fixedWing') return 8;
+      if (entity.type === 'ship') return 9;
+      return 7;
+    }
+
+    function draw() {
+      const { width, height } = getCanvasSize();
+      ctx.clearRect(0, 0, width, height);
+      drawMapBackground(width, height);
+      drawEntities();
+    }
+
+    function drawMapBackground(width, height) {
+      ctx.fillStyle = '#164e63';
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(width * 0.28, height * 0.58, width * 0.22, height * 0.28, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
+      for (let x = 0; x < width; x += 50) {
+        ctx.fillRect(x, 0, 1, height);
+      }
+      for (let y = 0; y < height; y += 50) {
+        ctx.fillRect(0, y, width, 1);
+      }
+    }
+
+    function drawEntities() {
+      const simpleMode = entities.length > 5000;
+
+      for (const entity of entities) {
+        const def = entityDefaults[entity.type];
+        const selected = entity.id === selectedEntityId;
+        const radius = getEntityRadius(entity);
+
+        ctx.save();
+        ctx.translate(entity.x, entity.y);
+        ctx.rotate(entity.heading * Math.PI / 180);
+
+        ctx.fillStyle = def.color;
+        ctx.strokeStyle = selected ? '#facc15' : 'rgba(255,255,255,0.65)';
+        ctx.lineWidth = selected ? 3 : 1;
+
+        if (simpleMode) {
+          ctx.beginPath();
+          ctx.arc(0, 0, radius, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (entity.type === 'fixedWing') {
+          ctx.beginPath();
+          ctx.moveTo(12, 0);
+          ctx.lineTo(-8, -7);
+          ctx.lineTo(-4, 0);
+          ctx.lineTo(-8, 7);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (entity.type === 'rotaryWing') {
+          ctx.beginPath();
+          ctx.arc(0, 0, 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(-13, 0);
+          ctx.lineTo(13, 0);
+          ctx.moveTo(0, -13);
+          ctx.lineTo(0, 13);
+          ctx.stroke();
+        } else if (entity.type === 'landVehicle') {
+          ctx.fillRect(-8, -5, 16, 10);
+          ctx.strokeRect(-8, -5, 16, 10);
+        } else if (entity.type === 'ship') {
+          ctx.beginPath();
+          ctx.moveTo(13, 0);
+          ctx.lineTo(4, -7);
+          ctx.lineTo(-10, -5);
+          ctx.lineTo(-10, 5);
+          ctx.lineTo(4, 7);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+    }
+
+    function updateStatus() {
+      totalCount.textContent = entities.length.toLocaleString();
+      simTimeText.textContent = `${simTime.toFixed(1)}s`;
+
+      const selected = getSelectedEntity();
+      selectedText.textContent = selected ? selected.name : 'None';
+
+      if (!running && statusText.textContent === 'Playing') {
+        statusText.textContent = 'Stopped';
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
