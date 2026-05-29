@@ -165,7 +165,7 @@
 
     .status-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 10px;
     }
 
@@ -179,9 +179,7 @@
     .stat span { color: var(--muted); font-size: 0.8rem; }
     .stat strong { display: block; margin-top: 4px; }
 
-    .hint {
-      font-size: 0.9rem;
-    }
+    .hint { font-size: 0.9rem; }
 
     .empty-state {
       color: var(--muted);
@@ -211,6 +209,7 @@
     @media (max-width: 1150px) {
       .app { grid-template-columns: 1fr; }
       #mapCanvas { height: 560px; }
+      .status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
   </style>
 </head>
@@ -226,7 +225,7 @@
       <h3>Random Generation</h3>
       <div class="field">
         <label for="randomCount">Number of Entities</label>
-        <input id="randomCount" type="number" min="1" max="100000" value="1000" />
+        <input id="randomCount" type="number" min="1" max="100" value="25" />
       </div>
       <button id="generateRandomBtn" class="primary">Generate Random Entities</button>
       <button id="clearBtn" class="red" style="margin-top:10px;width:100%;">Clear Scenario</button>
@@ -252,6 +251,7 @@
         <div class="stat"><span>Status</span><strong id="statusText">Stopped</strong></div>
         <div class="stat"><span>Total Entities</span><strong id="totalCount">0</strong></div>
         <div class="stat"><span>Selected</span><strong id="selectedText">None</strong></div>
+        <div class="stat"><span>Collisions</span><strong id="collisionCount">0</strong></div>
         <div class="stat"><span>Sim Time</span><strong id="simTimeText">0.0s</strong></div>
       </div>
     </section>
@@ -319,6 +319,7 @@
     const statusText = document.getElementById('statusText');
     const totalCount = document.getElementById('totalCount');
     const selectedText = document.getElementById('selectedText');
+    const collisionCount = document.getElementById('collisionCount');
     const simTimeText = document.getElementById('simTimeText');
 
     const emptySelection = document.getElementById('emptySelection');
@@ -342,7 +343,8 @@
         velocity: 180,
         acceleration: 8,
         turnRadius: 600,
-        turningRate: 12
+        turningRate: 12,
+        radius: 10
       },
       rotaryWing: {
         label: 'Rotary Wing',
@@ -351,7 +353,8 @@
         velocity: 70,
         acceleration: 4,
         turnRadius: 120,
-        turningRate: 45
+        turningRate: 45,
+        radius: 9
       },
       landVehicle: {
         label: 'Land Vehicle',
@@ -360,7 +363,8 @@
         velocity: 25,
         acceleration: 2,
         turnRadius: 30,
-        turningRate: 60
+        turningRate: 60,
+        radius: 8
       },
       ship: {
         label: 'Ship',
@@ -369,7 +373,8 @@
         velocity: 14,
         acceleration: 0.5,
         turnRadius: 450,
-        turningRate: 8
+        turningRate: 8,
+        radius: 12
       }
     };
 
@@ -381,6 +386,7 @@
     let simTime = 0;
     let lastFrameTime = 0;
     let animationId = null;
+    let currentCollisionCount = 0;
 
     function init() {
       setupPalette();
@@ -441,6 +447,7 @@
         const entity = createEntity(type, point.x, point.y);
         entities.push(entity);
         selectEntity(entity.id);
+        detectCollisions();
         draw();
         updateStatus();
       });
@@ -486,6 +493,7 @@
 
     function createEntity(type, x, y) {
       const def = entityDefaults[type];
+
       return {
         id: nextId++,
         type,
@@ -498,14 +506,19 @@
         acceleration: def.acceleration,
         turnRadius: def.turnRadius,
         turningRate: def.turningRate,
+        radius: def.radius,
         heading: Math.random() * 360,
         targetHeading: Math.random() * 360,
-        currentSpeed: def.velocity
+        currentSpeed: def.velocity,
+        collided: false
       };
     }
 
     function generateRandomEntities() {
-      const count = Math.max(1, Math.min(100000, Number(randomCountInput.value) || 1));
+      const count = Math.max(
+        1,
+        Math.min(100, Number(randomCountInput.value) || 1)
+      );
       const types = Object.keys(entityDefaults);
       const { width, height } = getCanvasSize();
 
@@ -514,11 +527,13 @@
 
       for (let i = 0; i < count; i++) {
         const type = types[Math.floor(Math.random() * types.length)];
-        const x = Math.random() * width;
-        const y = Math.random() * height;
+        const radius = entityDefaults[type].radius;
+        const x = radius + Math.random() * Math.max(1, width - radius * 2);
+        const y = radius + Math.random() * Math.max(1, height - radius * 2);
         entities.push(createEntity(type, x, y));
       }
 
+      detectCollisions();
       draw();
       updateStatus();
       updateEditor();
@@ -529,6 +544,7 @@
       entities.length = 0;
       selectedEntityId = null;
       simTime = 0;
+      currentCollisionCount = 0;
       draw();
       updateStatus();
       updateEditor();
@@ -557,12 +573,16 @@
     function resetSimulation() {
       stopSimulation();
       simTime = 0;
+
       entities.forEach(entity => {
         entity.x = entity.startX;
         entity.y = entity.startY;
         entity.currentSpeed = entity.velocity;
         entity.targetHeading = Math.random() * 360;
+        entity.collided = false;
       });
+
+      detectCollisions();
       draw();
       updateStatus();
     }
@@ -575,6 +595,7 @@
       simTime += dt;
 
       updateEntities(dt);
+      detectCollisions();
       draw();
       updateStatus();
 
@@ -586,6 +607,8 @@
       const scale = 0.15;
 
       for (const entity of entities) {
+        if (entity.collided) continue;
+
         if (Math.random() < 0.01) {
           entity.targetHeading = Math.random() * 360;
         }
@@ -602,10 +625,103 @@
         entity.x += Math.cos(rad) * entity.currentSpeed * scale * dt;
         entity.y += Math.sin(rad) * entity.currentSpeed * scale * dt;
 
-        if (entity.x < 0) { entity.x = 0; entity.targetHeading = 0; }
-        if (entity.x > width) { entity.x = width; entity.targetHeading = 180; }
-        if (entity.y < 0) { entity.y = 0; entity.targetHeading = 90; }
-        if (entity.y > height) { entity.y = height; entity.targetHeading = 270; }
+        const radius = getEntityRadius(entity);
+
+        if (entity.x < radius) {
+          entity.x = radius;
+          entity.targetHeading = 0;
+        }
+
+        if (entity.x > width - radius) {
+          entity.x = width - radius;
+          entity.targetHeading = 180;
+        }
+
+        if (entity.y < radius) {
+          entity.y = radius;
+          entity.targetHeading = 90;
+        }
+
+        if (entity.y > height - radius) {
+          entity.y = height - radius;
+          entity.targetHeading = 270;
+        }
+      }
+    }
+
+    function detectCollisions() {
+      currentCollisionCount = 0;
+
+      for (const entity of entities) {
+        entity.collided = false;
+      }
+
+      if (entities.length > 3000) {
+        detectCollisionsSpatialHash();
+      } else {
+        detectCollisionsBruteForce();
+      }
+    }
+
+    function detectCollisionsBruteForce() {
+      for (let i = 0; i < entities.length; i++) {
+        for (let j = i + 1; j < entities.length; j++) {
+          checkEntityCollision(entities[i], entities[j]);
+        }
+      }
+    }
+
+    function detectCollisionsSpatialHash() {
+      const cellSize = 32;
+      const grid = new Map();
+
+      for (const entity of entities) {
+        const cellX = Math.floor(entity.x / cellSize);
+        const cellY = Math.floor(entity.y / cellSize);
+        const key = `${cellX},${cellY}`;
+
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push(entity);
+      }
+
+      const checkedPairs = new Set();
+
+      for (const [key, cellEntities] of grid.entries()) {
+        const [cellX, cellY] = key.split(',').map(Number);
+
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let ox = -1; ox <= 1; ox++) {
+            const neighborKey = `${cellX + ox},${cellY + oy}`;
+            const neighborEntities = grid.get(neighborKey);
+            if (!neighborEntities) continue;
+
+            for (const a of cellEntities) {
+              for (const b of neighborEntities) {
+                if (a.id >= b.id) continue;
+
+                const pairKey = `${a.id}-${b.id}`;
+                if (checkedPairs.has(pairKey)) continue;
+                checkedPairs.add(pairKey);
+
+                checkEntityCollision(a, b);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    function checkEntityCollision(a, b) {
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      const radiusSum = getEntityRadius(a) + getEntityRadius(b);
+
+      if (dx * dx + dy * dy <= radiusSum * radiusSum) {
+        a.collided = true;
+        b.collided = true;
+        a.currentSpeed = 0;
+        b.currentSpeed = 0;
+        currentCollisionCount += 1;
       }
     }
 
@@ -660,8 +776,10 @@
       entity.turnRadius = Number(entityTurnRadius.value) || 0;
       entity.turningRate = Number(entityTurningRate.value) || 0;
       entity.heading = Number(entityHeading.value) || 0;
+      entity.radius = entityDefaults[entity.type].radius;
       entity.currentSpeed = entity.velocity;
 
+      detectCollisions();
       draw();
       updateStatus();
       updateEditor();
@@ -670,7 +788,10 @@
     function deleteSelectedEntity() {
       const index = entities.findIndex(entity => entity.id === selectedEntityId);
       if (index >= 0) entities.splice(index, 1);
+
       selectedEntityId = null;
+
+      detectCollisions();
       draw();
       updateStatus();
       updateEditor();
@@ -681,18 +802,18 @@
         const entity = entities[i];
         const dx = entity.x - x;
         const dy = entity.y - y;
-        if (Math.sqrt(dx * dx + dy * dy) <= getEntityRadius(entity)) {
+
+        if (dx * dx + dy * dy <= getEntityRadius(entity) * getEntityRadius(entity)) {
           return entity;
         }
       }
+
       return null;
     }
 
     function getEntityRadius(entity) {
-      if (entities.length > 5000) return 2;
-      if (entity.type === 'fixedWing') return 8;
-      if (entity.type === 'ship') return 9;
-      return 7;
+      if (entities.length > 5000) return Math.max(2, entity.radius * 0.45);
+      return entity.radius;
     }
 
     function draw() {
@@ -715,6 +836,7 @@
       for (let x = 0; x < width; x += 50) {
         ctx.fillRect(x, 0, 1, height);
       }
+
       for (let y = 0; y < height; y += 50) {
         ctx.fillRect(0, y, width, 1);
       }
@@ -732,7 +854,7 @@
         ctx.translate(entity.x, entity.y);
         ctx.rotate(entity.heading * Math.PI / 180);
 
-        ctx.fillStyle = def.color;
+        ctx.fillStyle = entity.collided ? '#ef4444' : def.color;
         ctx.strokeStyle = selected ? '#facc15' : 'rgba(255,255,255,0.65)';
         ctx.lineWidth = selected ? 3 : 1;
 
@@ -754,6 +876,7 @@
           ctx.arc(0, 0, 7, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
+
           ctx.beginPath();
           ctx.moveTo(-13, 0);
           ctx.lineTo(13, 0);
@@ -775,6 +898,20 @@
           ctx.stroke();
         }
 
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = entity.collided ? '#ef4444' : 'rgba(255,255,255,0.18)';
+        ctx.lineWidth = entity.collided ? 2 : 1;
+        ctx.stroke();
+
+        if (selected) {
+          ctx.beginPath();
+          ctx.arc(0, 0, radius + 5, 0, Math.PI * 2);
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+
         ctx.restore();
       }
     }
@@ -782,6 +919,7 @@
     function updateStatus() {
       totalCount.textContent = entities.length.toLocaleString();
       simTimeText.textContent = `${simTime.toFixed(1)}s`;
+      collisionCount.textContent = currentCollisionCount.toLocaleString();
 
       const selected = getSelectedEntity();
       selectedText.textContent = selected ? selected.name : 'None';
